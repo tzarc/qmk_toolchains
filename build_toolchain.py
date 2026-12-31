@@ -29,6 +29,7 @@ class Combo:
     libc: str | None = None
     multilib_list: str | None = None
     extra_newlib_nano: bool = False
+    extra_picolibc: bool = False
     build_host_compile: bool = False
     dir_suffix: str = ""
     container_image: str = BUILDER_IMAGE
@@ -54,6 +55,7 @@ _BAREMETAL_TARGETS = {
         "multilib_list": "rmprofile",
         "libc": "newlib",
         "extra_newlib_nano": True,
+        "extra_picolibc": True,
     },
     "baremetalAVR": {"sample_name": "avr"},
     "baremetalRV32": {"sample_name": "riscv32-picolibc-elf", "vendor_name": "unknown"},
@@ -490,6 +492,13 @@ def build_one(args: argparse.Namespace, combo: Combo) -> None:
         ed.set_value("CT_LIBC_NEWLIB_NANO_MALLOC", "y")
         ed.set_value("CT_NEWLIB_NANO_INSTALL_IN_TARGET", "y")
         ed.set_value("CT_LIBC_NEWLIB_NANO_EXTRA_SECTIONS", "y")
+        ct_ng_olddefconfig()
+
+    # Enable picolibc if requested
+    if combo.extra_picolibc:
+        ed.set_value("CT_COMP_LIBS_PICOLIBC", "y")
+        ed.set_value("CT_LIBC_PICOLIBC_EXTRA_SECTIONS", "y")
+        ed.set_value("CT_LIBC_PICOLIBC_LTO", "y")
         ct_ng_olddefconfig()
 
     # Set the list of multilib targets

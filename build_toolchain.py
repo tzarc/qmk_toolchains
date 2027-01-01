@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2024-2026 Nick Brassel (@tzarc)
+# Copyright 2024-2027 Nick Brassel (@tzarc)
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Configure and build QMK toolchains via crosstool-ng."""
 
@@ -233,6 +233,52 @@ def ct_ng_olddefconfig() -> None:
         if re.search(r"warning: override:", line):
             continue
         print(line)
+
+
+def relocate_picolibc_specs(toolchain_dir: Path) -> None:
+    """Rewrite the build-time prefix in picolibc.specs so the toolchain can be unpacked anywhere."""
+    for specs_path in toolchain_dir.glob("*/lib/picolibc.specs"):
+        target = specs_path.parent.parent.name
+        prefix = str(toolchain_dir / "picolibc")
+        quoted = re.escape(prefix)
+        lib_dir = toolchain_dir / "picolibc" / target / "lib"
+        specs = specs_path.read_text()
+        if prefix not in specs:
+            continue
+
+        def relocated(rest: str) -> str:
+            # The gcc driver sets GCC_EXEC_PREFIX to `<toolchain>/bin/../lib/gcc/`, but only when run from somewhere other than its configured prefix.
+            # The whole path has to be inside the getenv() argument: text after the closing parenthesis becomes a separate argument.
+            return f"%:getenv(GCC_EXEC_PREFIX ../../picolibc{rest})"
+
+        # Drop the `--picolibc-buildtype=` alternatives: no per-buildtype directories are installed, and `%*` ends the getenv() argument.
+        specs = re.sub(rf"-picolibc-buildtype=\*:{quoted}.*?; (?=:{quoted})", "", specs)
+        assert "-picolibc-buildtype" not in specs, (
+            "unhandled --picolibc-buildtype alternative"
+        )
+
+        # `--crt0=<variant>` can't use `%*` either, so list each installed crt0 variant
+        crt0_variants = sorted(
+            p.name[len("crt0-") : -len(".o")] for p in lib_dir.glob("crt0-*.o")
+        )
+        assert crt0_variants, f"no crt0 variants found in {lib_dir}"
+        crt0_dir = f"/{target}/lib/%M/"
+        crt0_selector = f":{prefix}{crt0_dir}%{{-crt0=*:crt0-%*%O; :crt0%O}}}}"
+        assert specs.count(crt0_selector) == 1, (
+            "expected exactly one default crt0 selector"
+        )
+        crt0 = [
+            f"%{{-crt0={v}:{relocated(f'{crt0_dir}crt0-{v}.o')}}}"
+            for v in crt0_variants
+        ]
+        crt0.append(f"%{{!-crt0=*:{relocated(f'{crt0_dir}crt0.o')}}}")
+        specs = specs.replace(crt0_selector, f":{' '.join(crt0)}}}")
+
+        # Relocate the remaining default paths
+        specs = re.sub(rf":{quoted}([^;{{}}\s]*)\}}", rf":{relocated(r'\1')}}}", specs)
+        assert prefix not in specs, "build-time prefix survived the rewrite"
+
+        specs_path.write_text(specs)
 
 
 def respawn_docker_if_needed(args: argparse.Namespace, combo: Combo) -> None:
@@ -497,8 +543,8 @@ def build_one(args: argparse.Namespace, combo: Combo) -> None:
     # Enable picolibc if requested
     if combo.extra_picolibc:
         ed.set_value("CT_COMP_LIBS_PICOLIBC", "y")
+        ct_ng_olddefconfig()
         ed.set_value("CT_LIBC_PICOLIBC_EXTRA_SECTIONS", "y")
-        ed.set_value("CT_LIBC_PICOLIBC_LTO", "y")
         ct_ng_olddefconfig()
 
     # Set the list of multilib targets
@@ -624,6 +670,9 @@ def build_one(args: argparse.Namespace, combo: Combo) -> None:
             if f.is_file() and os.access(f, os.X_OK):
                 print(f)
                 subprocess.run(["rcodesign", "sign", str(f)], check=False)
+
+    # Fix up the build-time prefix that meson bakes into the companion picolibc's specs
+    relocate_picolibc_specs(toolchain_dir)
 
     # Save identifying information
     (toolchain_dir / "etc").mkdir(parents=True, exist_ok=True)

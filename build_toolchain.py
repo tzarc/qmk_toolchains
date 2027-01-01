@@ -239,6 +239,13 @@ def relocate_picolibc_specs(toolchain_dir: Path) -> None:
     """Rewrite the build-time prefix in picolibc.specs so the toolchain can be unpacked anywhere."""
     for specs_path in toolchain_dir.glob("*/lib/picolibc*.specs"):
         target = specs_path.parent.parent.name
+        prefix = str(toolchain_dir / "picolibc")
+        quoted = re.escape(prefix)
+        lib_dir = toolchain_dir / "picolibc" / target / "lib"
+        specs = specs_path.read_text()
+        if prefix not in specs:
+            continue
+
         # `%(version)` also ends a getenv() argument (dropping the trailing `/%M`), so use the installed gcc version
         gcc_versions = [
             p.parent.name
@@ -250,12 +257,6 @@ def relocate_picolibc_specs(toolchain_dir: Path) -> None:
             f"expected one gcc version for {target}, found {gcc_versions}"
         )
         gcc_version = gcc_versions[0]
-        prefix = str(toolchain_dir / "picolibc")
-        quoted = re.escape(prefix)
-        lib_dir = toolchain_dir / "picolibc" / target / "lib"
-        specs = specs_path.read_text()
-        if prefix not in specs:
-            continue
 
         def relocated(rest: str, gcc_version: str = gcc_version) -> str:
             # The gcc driver sets GCC_EXEC_PREFIX to `<toolchain>/bin/../lib/gcc/`, but only when run from somewhere other than its configured prefix.

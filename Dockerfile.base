@@ -5,7 +5,7 @@ ARG OSX_SDK_URL="https://github.com/joseluisq/macosx-sdks/releases/download/15.0
 
 ARG OSX_CROSS_COMMIT="27d21e4977c9751d01199c7a226a6faf494c3dd9"
 
-ARG CROSSTOOL_REPO_REF="26354bd1b69cba20f8129c6be379556f627c7443"
+ARG CROSSTOOL_REPO_REF="f2fa51d9dbc47b5c1b8191af4eab003265c2812d"
 
 # Get the macOS SDK
 FROM alpine:${ALPINE_VERSION} AS sdk

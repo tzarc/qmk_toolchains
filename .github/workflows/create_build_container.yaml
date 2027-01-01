@@ -11,7 +11,7 @@ permissions:
   packages: write
 
 env:
-  CROSSTOOL_REPO_REF: 26354bd1b69cba20f8129c6be379556f627c7443
+  CROSSTOOL_REPO_REF: f2fa51d9dbc47b5c1b8191af4eab003265c2812d
 
 jobs:
   base_container:

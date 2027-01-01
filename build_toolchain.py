@@ -237,8 +237,19 @@ def ct_ng_olddefconfig() -> None:
 
 def relocate_picolibc_specs(toolchain_dir: Path) -> None:
     """Rewrite the build-time prefix in picolibc.specs so the toolchain can be unpacked anywhere."""
-    for specs_path in toolchain_dir.glob("*/lib/picolibc.specs"):
+    for specs_path in toolchain_dir.glob("*/lib/picolibc*.specs"):
         target = specs_path.parent.parent.name
+        # `%(version)` also ends a getenv() argument (dropping the trailing `/%M`), so use the installed gcc version
+        gcc_versions = [
+            p.parent.name
+            for p in (toolchain_dir / "picolibc" / "lib" / "gcc" / target).glob(
+                "*/libgcc.a"
+            )
+        ]
+        assert len(gcc_versions) == 1, (
+            f"expected one gcc version for {target}, found {gcc_versions}"
+        )
+        gcc_version = gcc_versions[0]
         prefix = str(toolchain_dir / "picolibc")
         quoted = re.escape(prefix)
         lib_dir = toolchain_dir / "picolibc" / target / "lib"
@@ -246,10 +257,10 @@ def relocate_picolibc_specs(toolchain_dir: Path) -> None:
         if prefix not in specs:
             continue
 
-        def relocated(rest: str) -> str:
+        def relocated(rest: str, gcc_version: str = gcc_version) -> str:
             # The gcc driver sets GCC_EXEC_PREFIX to `<toolchain>/bin/../lib/gcc/`, but only when run from somewhere other than its configured prefix.
             # The whole path has to be inside the getenv() argument: text after the closing parenthesis becomes a separate argument.
-            return f"%:getenv(GCC_EXEC_PREFIX ../../picolibc{rest})"
+            return f"%:getenv(GCC_EXEC_PREFIX ../../picolibc{rest.replace('%(version)', gcc_version)})"
 
         # Drop the `--picolibc-buildtype=` alternatives: no per-buildtype directories are installed, and `%*` ends the getenv() argument.
         specs = re.sub(rf"-picolibc-buildtype=\*:{quoted}.*?; (?=:{quoted})", "", specs)
@@ -275,8 +286,15 @@ def relocate_picolibc_specs(toolchain_dir: Path) -> None:
         specs = specs.replace(crt0_selector, f":{' '.join(crt0)}}}")
 
         # Relocate the remaining default paths
-        specs = re.sub(rf":{quoted}([^;{{}}\s]*)\}}", rf":{relocated(r'\1')}}}", specs)
+        specs = re.sub(
+            rf":{quoted}([^;{{}}\s]*)\}}",
+            lambda m: f":{relocated(m.group(1))}}}",
+            specs,
+        )
         assert prefix not in specs, "build-time prefix survived the rewrite"
+        assert not re.search(r"getenv\([^)]*%\(version\)", specs), (
+            "%(version) left inside getenv()"
+        )
 
         specs_path.write_text(specs)
 
